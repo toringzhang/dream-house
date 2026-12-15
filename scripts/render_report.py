@@ -21,6 +21,9 @@ import re
 import sys
 import urllib.parse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from dh_common import DEFAULT_MAX_AGE, freshness  # noqa: E402
+
 # 哪些扩展名可以直接 base64 内联进 HTML
 INLINE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 
@@ -117,10 +120,11 @@ def baidu_link(name: str, city: str = "", lng=None, lat=None) -> str:
                 "&output=html&coord_type=gcj02&src=dreamhouse"
                 .format(lat, lng, q, q))
     q = urllib.parse.quote(str(name))
-    url = f"https://map.baidu.com/search?wd={q}&src=dreamhouse"
-    if city:
-        url += f"&c={urllib.parse.quote(str(city))}"
-    return url
+    # 无经纬度时不要用 map.baidu.com/search——那个域名在手机上只开网页、不唤 App。
+    # api.map.baidu.com/geocoder 走百度地图的唤起通道，手机能拉起 App，桌面正常落网页。
+    addr = urllib.parse.quote((str(city) + str(name)) if city else str(name))
+    return ("https://api.map.baidu.com/geocoder?address={}&output=html"
+            "&src=dreamhouse&city={}").format(addr, urllib.parse.quote(str(city or "")))
 
 
 def radar_svg(dimensions: dict, size: int = 240) -> str:
@@ -276,6 +280,87 @@ def _dedupe_captions(images: list, proj_name: str = "") -> list:
     return out
 
 
+def _refresh_caption_freshness(images: list, p: dict) -> list:
+    """渲染时重新校验图注里得房率的时效。
+
+    图注是 attach_images.py 阶段拼好写进 score.json 的，那一刻时效是对的。
+    但报告可能在几周后重新渲染一次——如果只在生成阶段校验，
+    图注会一直显示成「刚查过」的样子，又变回无声过期。
+    这里按当前日期重算一遍，把旧的时效括注换成新的。
+
+    只处理带「得房率」的图注；纯文字图注（样板间/效果图）原样返回。
+    """
+    out = []
+    for img in images:
+        cap = img.get("caption") or ""
+        if "得房率" not in cap:
+            out.append(img)
+            continue
+        # 先把尾部序号（①②③…）摘出来，最后再接回去：
+        # 下面的替换会把「得房率 …」一路吃到行尾，不摘出来序号就没了
+        seq_m = re.search(r"\s*([①②③④⑤⑥⑦⑧⑨⑩]|\s\d{1,2})\s*$", cap)
+        seq = seq_m.group(1) if seq_m else ""
+        if seq_m:
+            cap = cap[:seq_m.start()].rstrip()
+        # 去掉 attach 阶段拼上去的时效括注（「（…核验，距今…）」或「（未标日期）」）
+        base = re.sub(r"（[^）]*核验[^）]*）|（未标[注日]*期?[^）]*）", "", cap).strip()
+        base = base.rstrip("⚠️").strip()
+
+        m = re.search(r"建面\s*([\d.]+)", base)
+        if not m:
+            out.append(dict(img, caption=f"{base} {seq}".strip() if seq else base))
+            continue
+        area = m.group(1).split(".")[0]
+
+        ratio, state = _ratio_for_render(p, area)
+        if not ratio:
+            out.append(img)
+            continue
+
+        if state in ("stale", "unknowndate"):
+            new_cap = re.sub(r"得房率\s.*$", f"得房率 {ratio} ⚠️", base)
+        else:
+            new_cap = re.sub(r"得房率\s.*$", f"得房率 {ratio}", base)
+        if seq:
+            new_cap = f"{new_cap} {seq}"
+        out.append(dict(img, caption=new_cap))
+    return out
+
+
+def _ratio_for_render(p: dict, area: str):
+    """渲染阶段的得房率取值，与 attach_images.ratio_for 同一套优先级。
+
+    这里不 import attach_images，是为了让渲染器能单独运行
+    （用户常常只重渲染、不重跑图片挂载）。
+    """
+    for key in ("ratios", "ratio_by_area"):
+        table = p.get(key) or {}
+        if not isinstance(table, dict):
+            continue
+        raw = table.get(area) or table.get(str(area))
+        if raw is None:
+            continue
+        if isinstance(raw, dict):
+            val = raw.get("v") or raw.get("value") or ""
+            date = raw.get("date") or p.get("ratio_checked_at") or ""
+        else:
+            val, date = str(raw), p.get("ratio_checked_at") or ""
+        if not val:
+            continue
+        state, hint = freshness(date, short=True)
+        return (f"{val}{hint}" if state != "ok" else val), state
+
+    mu = p.get("main_unit") or {}
+    if isinstance(mu, dict) and mu.get("ratio"):
+        mu_name = str(mu.get("name") or mu.get("area") or "")
+        if area and area in mu_name:
+            date = mu.get("ratio_checked_at") or p.get("ratio_checked_at") or ""
+            state, hint = freshness(date, short=True)
+            ratio = str(mu["ratio"])
+            return (f"{ratio}{hint}" if state != "ok" else ratio), state
+    return "", "none"
+
+
 def render_gallery(p: dict, base_dir: str = ".") -> str:
     """户型图 / 样板间图 / 小区图，分两组排版。
 
@@ -288,6 +373,10 @@ def render_gallery(p: dict, base_dir: str = ".") -> str:
     if not images:
         return ""
 
+    # 顺序要紧：先刷时效（此时图注还没编号），再去重编号。
+    # 反过来的话，刷新用的「得房率 …$」正则会连 ①② 一起吃掉，
+    # 两个不同布局的图注会变回一模一样。
+    images = _refresh_caption_freshness(images, p)
     images = _dedupe_captions(images, p.get("name") or "")
 
     # 户型图按面积升序排列，方便读者横向对比「小面积得房率低」这个关键判断
@@ -335,32 +424,15 @@ def render_gallery(p: dict, base_dir: str = ".") -> str:
     return "".join(parts)
 
 
-def _parse_date(s):
-    """宽松解析 YYYY-MM-DD / YYYY/MM/DD / YYYY-MM。失败返回 None。"""
-    if not s:
-        return None
-    s = str(s).strip().replace("/", "-").replace(".", "-")
-    for fmt in ("%Y-%m-%d", "%Y-%m"):
-        try:
-            return datetime.datetime.strptime(s, fmt).date()
-        except ValueError:
-            continue
-    return None
-
-
-def _ratio_freshness(date_str, max_age: int = 90):
+def _ratio_freshness(date_str, max_age: int = DEFAULT_MAX_AGE):
     """得房率的时效判断。返回 (是否新鲜, 追加提示)。
 
     得房率受地方赠送政策、户型调整、开发商口径影响，会失效；
     房价是 30 天红线，得房率给到 90 天（政策本身的红线周期）。
+    具体解析与文案统一放在 dh_common，避免这里和图注脚本各说一套。
     """
-    d = _parse_date(date_str)
-    if d is None:
-        return False, "（未标注核验日期，请现场确认）"
-    age = (datetime.date.today() - d).days
-    if age > max_age:
-        return False, f"（{d.isoformat()} 核验，已 {age} 天，需重新核实）"
-    return True, ""
+    state, hint = freshness(date_str, max_age=max_age)
+    return state == "ok", hint
 
 
 def render_card(p: dict, city: str = "", base_dir: str = ".") -> str:

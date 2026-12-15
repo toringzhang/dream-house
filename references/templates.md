@@ -39,13 +39,14 @@
 |------|-----|
 | 高德（默认） | `https://uri.amap.com/search?keyword=<小区名+城市>&city=<城市>&src=dreamhouse&callnative=1` |
 | 高德（有经纬度 GCJ-02） | `https://uri.amap.com/marker?position=<lng>,<lat>&name=<小区名>&coordinate=gaode&callnative=1` |
-| 百度（次选） | `https://map.baidu.com/search?wd=<小区名+城市>&c=<城市>&src=dreamhouse` |
-| 百度（有经纬度） | `https://api.map.baidu.com/marker?location=<lat>,<lng>&title=<小区名>&coord_type=gcj02&output=html` |
+| 百度（次选，有经纬度） | `https://api.map.baidu.com/marker?location=<lat>,<lng>&title=<小区名>&coord_type=gcj02&output=html` |
+| 百度（无经纬度兜底） | `https://api.map.baidu.com/geocoder?address=<小区名+城市>&output=html&src=dreamhouse` |
 
 > 中文关键词必须 URL 编码，否则部分客户端会把链接截断。渲染器 `amap_link()` / `baidu_link()` 已处理，手写时注意。
-> `callnative=1` 让手机拉起高德 App；百度要用 `api.map.baidu.com/marker` 才会唤起 App（`map.baidu.com/search` 只开网页），且 `location` 是**纬度在前**。
+> `callnative=1` 让手机拉起高德 App；百度要用 `api.map.baidu.com/*` 才会唤起 App（`map.baidu.com/search` 只开网页），且 `location` 是**纬度在前**。
+> 高德给的是 GCJ-02，传给百度必须带 `coord_type=gcj02`，否则偏移几百米。
 
-**得房率写法示例**：`得房率 128%（含不计产权庭院 26㎡，产权面积 118㎡ 实得 151㎡）` —— 必须把"账面得房率"和"产权面积"拆开讲，否则用户会误以为 128㎡ 的房子能卖 151㎡ 的价。
+**得房率写法示例**：`得房率 <X>%（含不计产权庭院 <Y>㎡，产权面积 <A>㎡ 实得 <B>㎡）` —— 必须把"账面得房率"和"产权面积"拆开讲，否则用户会误以为 A㎡ 的房子能卖 B㎡ 的价。数字按本次调研填，不要照抄任何文档里的旧值。
 
 风险灯：🟢 无重大风险 ｜ 🟡 有瑕疵需知悉 ｜ 🔴 高风险慎入 ｜ ⛔ 淘汰（一票否决）
 置信度：✅ 高（多源交叉验证）｜ ⚠️ 中 ｜ ❓ 低（有无法核实的信息，需说明）
@@ -154,7 +155,7 @@
 | `lng` / `lat` | 可选 | GCJ-02（高德）经纬度。**有则走高德标记点**，无则退化为关键字搜索 |
 | `amap_url` / `baidu_url` | 可选 | 完整链接覆盖项，一般不用填，渲染器自动拼 |
 | `main_unit` | ✅ | 主力户型。对象形式 `{name, desc, ratio, ratio_checked_at}`，或直接字符串。**`ratio` 必须写清该户型自身的得房率**，不能拿项目最高值套到主力户型上；若含不计产权部分必须在括号里说明。**必须带 `ratio_checked_at`**，否则渲染时按「未核验」处理 |
-| `ratios` | 建议 | 逐户型得房率 `{"110": {"v": "约 106%", "src": "贝壳户型卡片", "date": "2026-12-11"}}`。**得房率只存这里，不许写进脚本**，见 SKILL.md「得房率数据规范」 |
+| `ratios` | 建议 | 逐户型得房率 `{"<面积>": {"v": "<得房率>", "src": "<来源>", "date": "<日期>"}}`。**得房率只存这里，不许写进脚本**，见 SKILL.md「得房率数据规范」 |
 | `ratio_checked_at` | 建议 | 整盘统一的得房率核验日期，供 `ratios` 内未单独标日期的项兜底 |
 | `images` | 建议 | 图片数组，见下 |
 | `confidence` | ✅ | 高 / 中 / 低 |
@@ -184,19 +185,21 @@ python <skill_dir>/scripts/render_report.py .dream-house/score.json
 `attach_images.py` 会做两件容易漏的事：
 
 1. **把 manifest 的站名和 score.json 的楼盘名做模糊匹配**（`纬地·泊萃` ↔ `纬地泊萃`），避免手工对不上；
-2. **给每张户型图补「该户型自身的得房率」**，数据取自 `score.json` 的 `ratios` 字段（**脚本内不含任何得房率数据**）。这是四代宅的核心决策信息——项目宣传的「最高得房率」常常只对应最大户型，主力小户型差得远（纬地泊萃 143㎡ 约 154%，110㎡ 只有约 106%）。
+2. **给每张户型图补「该户型自身的得房率」**，数据取自 `score.json` 的 `ratios` 字段（**脚本内不含任何得房率数据**）。这是四代宅的核心决策信息——项目宣传的「最高得房率」常常只对应最大户型，主力小户型差得远（差距多少必须现查，不要引用文档里的旧案例）。
 
 > **为什么不放在脚本里**：得房率会因政策口径调整、户型重新报建、销售阶段话术变化而失效，写死在代码里就变成"无声的过期"——报告展示着早就作废的数字，却看起来和今天查的一样新。正确做法是连同来源与核验日期一起写进 `score.json`，由脚本按 90 天窗口校验，过期自动标注。详见 SKILL.md「得房率数据规范」。
+>
+> **两道校验都要有**：`attach_images.py` 在拼图注时判断一次，`render_report.py` 在渲染时按当前日期再判断一次。图注是写进 `score.json` 的字符串，只做第一道的话，三个月后重新渲染出来的报告仍会显示「刚查过」。
 
 得房率的三种写法（优先级从高到低）：
 
 ```json
-"ratio_checked_at": "2026-12-11",
+"ratio_checked_at": "<本次核验日期>",
 "ratios": {
-  "110": {"v": "约 106%", "src": "贝壳户型卡片", "date": "2026-12-11"}
+  "<面积>": {"v": "<得房率>", "src": "<来源>", "date": "<取得日期>"}
 },
-"ratio_by_area": {"128": "130%-154%"},
-"main_unit": {"name": "128㎡ 三房", "ratio": "130%-154%", "ratio_checked_at": "2026-12-11"}
+"ratio_by_area": {"<面积>": "<得房率，字符串简写>"},
+"main_unit": {"name": "<主力户型>", "ratio": "<得房率>", "ratio_checked_at": "<日期>"}
 ```
 
 `main_unit.ratio` 只在**面积与主力户型一致**时才会被采用，防止把大户型的高得房率错标到小户型上。

@@ -8,31 +8,30 @@
 
 得房率的来源与写法见 SKILL.md「得房率数据规范」。简要说：
 
-- score.json 里每个楼盘可带 `ratios` 字段：{"110": {"v": "约 106%", "src": "...", "date": "2026-12-11"}}
+- score.json 里每个楼盘可带 `ratios` 字段：{"<面积>": {"v": "<得房率>", "src": "<来源>", "date": "<取得日期>"}}
 - 也可只给楼盘级 `ratio_checked_at`（整盘统一的核验日期）
-- 图注只拼接「已核验且在有效期内」的值；过期或缺失就只写面积，并标注「待核验」
+- 图注拼「数值 + 时效说明」；过期会带「距今约 N 个月」提示，缺失则写「得房率待核验」
 
 用法：
   python attach_images.py .dream-house/score.json .dream-house/images/manifest.json
 
 可选参数：
   --max-age 90   得房率超过多少天视为过期（默认 90 天，得房率随政策/户型调整）
-  --strict       过期就直接不显示（默认过期仍显示但标注「数据超过 N 天」）
+  --strict       过期就直接不显示（默认过期仍显示但标注「距核验已 N 个月」）
 """
 
 import argparse
 import datetime
 import json
+import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from dh_common import DEFAULT_MAX_AGE, freshness  # noqa: E402
+
 ROOMS = re.compile(r"(\d室\d厅\d卫)")
 AREA = re.compile(r"建面\s*(\d+)\s*㎡")
-
-# 得房率的有效窗口：四代宅的赠送口径受地方政策影响，政策一变数字就失效。
-# 90 天是个保守值——比房价的 30 天宽松（得房率不会天天变），
-# 但比政策本身的 90 天同步，避免拿旧口径当现行标准。
-DEFAULT_MAX_AGE = 90
 
 
 def norm(s: str) -> str:
@@ -40,32 +39,20 @@ def norm(s: str) -> str:
     return re.sub(r"[·\s\-—_]", "", s or "")
 
 
-def _parse_date(s: str):
-    """宽松解析 YYYY-MM-DD / YYYY/MM/DD / YYYY-MM。失败返回 None。"""
-    if not s:
-        return None
-    s = str(s).strip().replace("/", "-").replace(".", "-")
-    for fmt in ("%Y-%m-%d", "%Y-%m"):
-        try:
-            return datetime.datetime.strptime(s, fmt).date()
-        except ValueError:
-            continue
-    return None
-
-
 def ratio_for(prop: dict, area: str, today=None, max_age: int = DEFAULT_MAX_AGE):
     """取该户型的得房率及其时效状态。
 
     返回 (文本, 状态)，状态取值：
-      - "ok"      在有效期内，正常展示
-      - "stale"   超过 max_age 天，展示但明确标注
-      - "none"    没有数据
+      - "ok"          在有效期内，正常展示
+      - "stale"       超过 max_age 天，展示但明确标注
+      - "unknowndate" 有数值但没有核验日期，无法判断时效
+      - "none"        没有该面积段的数据
 
     数据来源优先级：
       1. prop["ratios"][面积]["v"]      —— 最精确，逐户型
       2. prop["ratio_by_area"][面积]    —— 简写形式，值为字符串
       3. prop["main_unit"]["ratio"]     —— 兜底，但只在面积与主力户型一致时用，
-                                          否则会把「128㎡ 的 154%」错标到 110㎡ 上
+                                          否则会把最大户型的数字错标到最小户型上
     """
     today = today or datetime.date.today()
 
@@ -79,33 +66,27 @@ def ratio_for(prop: dict, area: str, today=None, max_age: int = DEFAULT_MAX_AGE)
             continue
         if isinstance(raw, dict):
             val = raw.get("v") or raw.get("value") or ""
-            src = raw.get("src") or raw.get("source") or ""
             date = raw.get("date") or prop.get("ratio_checked_at") or ""
         else:
-            val, src, date = str(raw), "", prop.get("ratio_checked_at") or ""
+            val, date = str(raw), prop.get("ratio_checked_at") or ""
         if not val:
             continue
-        d = _parse_date(date)
-        if d is None:
-            # 有值但没日期 —— 无法判断时效，按「待核验」处理，不假装可信
-            return f"{val}（未标注核验日期）", "unknowndate"
-        age = (today - d).days
-        if age > max_age:
-            return f"{val}（{d.isoformat()} 核验，已 {age} 天）", "stale"
-        return val, "ok"
+        state, hint = freshness(date, max_age=max_age, today=today, short=True)
+        if state == "ok":
+            return val, "ok"
+        # 有值但时效不可信：仍展示（用户要的就是这个数），但把话说清楚
+        return f"{val}{hint}", state
 
     # ---- 3. 主力户型兜底：只有面积对得上才敢用 ----
     mu = prop.get("main_unit") or {}
     if isinstance(mu, dict) and mu.get("ratio"):
         mu_name = str(mu.get("name") or mu.get("area") or "")
         if area and area in mu_name:
-            d = _parse_date(mu.get("ratio_checked_at") or prop.get("ratio_checked_at") or "")
-            if d is None:
-                return f'{mu["ratio"]}（未标注核验日期）', "unknowndate"
-            age = (today - d).days
-            if age > max_age:
-                return f'{mu["ratio"]}（{d.isoformat()} 核验，已 {age} 天）', "stale"
-            return str(mu["ratio"]), "ok"
+            date = mu.get("ratio_checked_at") or prop.get("ratio_checked_at") or ""
+            state, hint = freshness(date, max_age=max_age, today=today, short=True)
+            if state == "ok":
+                return str(mu["ratio"]), "ok"
+            return f'{mu["ratio"]}{hint}', state
 
     return "", "none"
 

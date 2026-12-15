@@ -287,3 +287,61 @@ def _normalize_date(raw: str) -> str:
         except (ValueError, OSError, OverflowError):
             return raw
     return " ".join(raw.split())
+
+
+# ---------------------------------------------------------------------------
+# 时效数据（得房率等）的公共校验：两个脚本共用，避免各写一份导致阈值/文案不一致
+# ---------------------------------------------------------------------------
+
+# 得房率有效窗口。四代宅的赠送口径受地方政策影响，政策一变数字就失效。
+# 90 天是保守值——比房价的 30 天宽松（得房率不会天天变），
+# 但与政策本身的 90 天红线同步，避免拿旧口径当现行标准。
+DEFAULT_MAX_AGE = 90
+
+
+def parse_date(s):
+    """宽松解析 YYYY-MM-DD / YYYY/MM/DD / YYYY-MM / YYYY年MM月DD日。失败返回 None。"""
+    if not s:
+        return None
+    s = str(s).strip()
+    s = re.sub(r"[年月]", "-", s).replace("日", "").rstrip("-")
+    s = s.replace("/", "-").replace(".", "-")
+    for fmt in ("%Y-%m-%d", "%Y-%m"):
+        try:
+            return datetime.datetime.strptime(s, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def human_age(age_days: int) -> str:
+    """把天数说成人话。绝对天数（「已 200 天」）隔半年再看会莫名，
+    相对时长（「约 7 个月」）任何时点读都清楚。"""
+    if age_days < 45:
+        return f"{age_days} 天"
+    if age_days < 365:
+        return f"约 {max(2, round(age_days / 30))} 个月"
+    years = age_days / 365
+    return f"约 {years:.1f} 年" if years < 10 else f"约 {round(years)} 年"
+
+
+def freshness(date_val, max_age: int = DEFAULT_MAX_AGE, today=None, short: bool = False):
+    """判断带日期的时效数据是否还在有效期内。
+
+    返回 (状态, 说明)。状态：
+      - "ok"          在有效期内（说明为空）
+      - "stale"       超期
+      - "unknowndate" 没有日期
+
+    `short=True` 给图注用（图注一行放不下长句），`short=False` 给卡片用。
+    """
+    today = today or datetime.date.today()
+    d = parse_date(date_val)
+    if d is None:
+        return "unknowndate", "（未标日期）" if short else "（未标注核验日期，请现场确认）"
+    age = (today - d).days
+    if age > max_age:
+        if short:
+            return "stale", f"（{d.isoformat()} 核验，距今{human_age(age)}）"
+        return "stale", f"（{d.isoformat()} 核验，距今{human_age(age)}，需重新核实）"
+    return "ok", ""
