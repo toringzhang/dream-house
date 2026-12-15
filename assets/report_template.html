@@ -3,21 +3,26 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{{city}}购房评分报告 · dream-house</title>
+<title>{{report_title}} · dream-house</title>
 <style>
-  :root { --border: #e5e7eb; --muted: #6b7280; --ink: #111827; }
+  :root { --border: #e5e7eb; --muted: #6b7280; --ink: #111827; --blue: #2563eb; }
   * { box-sizing: border-box; }
   body { margin: 0; padding: 24px; background: #f3f4f6; color: var(--ink);
          font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif;
          line-height: 1.6; }
   .wrap { max-width: 960px; margin: 0 auto; }
+
+  /* ---------- 报告头 ---------- */
   header.report-head { background: linear-gradient(135deg, #1e3a8a, #2563eb); color: #fff;
          border-radius: 16px; padding: 28px 32px; margin-bottom: 24px; }
-  header.report-head h1 { margin: 0 0 8px; font-size: 26px; }
-  header.report-head .meta { font-size: 13px; opacity: .9; }
-  header.report-head .meta div { margin-top: 4px; }
+  header.report-head h1 { margin: 0 0 6px; font-size: 27px; letter-spacing: .5px; }
+  header.report-head .meta { font-size: 13px; opacity: .92; }
+  header.report-head .meta div { margin-top: 5px; }
+  header.report-head .meta .k { opacity: .7; margin-right: 4px; }
   .count { display: inline-block; background: rgba(255,255,255,.18); border-radius: 999px;
-           padding: 2px 12px; font-size: 13px; margin-top: 10px; }
+           padding: 2px 12px; font-size: 13px; margin-top: 12px; }
+
+  /* ---------- 卡片 ---------- */
   .card { background: #fff; border: 1px solid var(--border); border-radius: 16px;
           padding: 24px 28px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
   .card-eliminated { opacity: .78; border-style: dashed; }
@@ -32,11 +37,105 @@
   .badge { font-size: 12px; border: 1px solid; border-radius: 999px; padding: 2px 10px; }
   .badge-plain { color: var(--muted); border-color: var(--border); }
   .one-liner { background: #eff6ff; border-left: 4px solid #2563eb; border-radius: 6px;
-               padding: 10px 14px; font-size: 14px; margin: 8px 0 16px; }
+               padding: 10px 14px; font-size: 14px; margin: 8px 0 14px; }
   .eliminate-reason { background: #fef2f2; border-left: 4px solid #dc2626; border-radius: 6px;
-               padding: 10px 14px; font-size: 14px; margin: 8px 0 16px; color: #991b1b; }
-  .card-body { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+               padding: 10px 14px; font-size: 14px; margin: 12px 0 16px; color: #991b1b; }
+
+  /* ---------- 键值行（位置 / 主力户型） ---------- */
+  .kv { display: flex; gap: 8px; font-size: 13.5px; margin: 6px 0; align-items: baseline;
+        border-bottom: 1px dashed #f1f5f9; padding-bottom: 6px; }
+  .kv:last-of-type { border-bottom: 0; }
+  .kv-k { flex: 0 0 68px; color: var(--muted); white-space: nowrap; }
+  .kv-v { flex: 1 1 auto; }
+
+  /* ---------- 位置（地名短句即地图入口，逗号后的补充说明为纯文本） ---------- */
+  /* 纯文字入口：不加框、不加底色，靠「定位图标 + 蓝色下划线」表明可点，
+     视觉上它就是一句普通的位置描述，不抢卡片本身的层级。 */
+  .loc-btn { display: inline; font: inherit; color: var(--ink); text-align: left; cursor: pointer;
+             background: none; border: 0; border-radius: 0; padding: 0; margin: 0;
+             line-height: 1.7;
+             -webkit-tap-highlight-color: rgba(37,99,235,.12); }
+  .loc-btn:hover { color: var(--blue); }
+  .loc-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 3px; }
+  .loc-text { text-decoration: underline; text-decoration-color: #93c5fd;
+              text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  .loc-btn:hover .loc-text { text-decoration-color: var(--blue); }
+  /* 图标在文字左侧，随首字对齐；vertical-align 微调让图形与汉字中线齐平 */
+  .loc-ico { color: var(--blue); margin-right: 3px; vertical-align: -1.5px; }
+
+  /* ---------- 户型图 / 样板间 / 小区图 画廊 ---------- */
+  .gallery-block { margin: 14px 0 6px; }
+  .gallery-title { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
+  .gallery-hint { font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 6px; }
+  .gallery { display: grid; gap: 12px; }
+  /* 户型图：竖长条，3 列，按原始比例完整展示，不裁切 */
+  .gallery-plan { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  /* 样板间/小区：4:3 统一裁切，视觉整齐 */
+  .gallery-shot { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .shot { margin: 0; background: #fafafa; border: 1px solid var(--border);
+          border-radius: 10px; padding: 8px; overflow: hidden; }
+  .shot a { display: block; }
+  .shot img { width: 100%; height: auto; border-radius: 6px; display: block; background: #f3f4f6;
+              transition: opacity .15s; }
+  .shot a:hover img { opacity: .85; }
+  .gallery-shot .shot img { aspect-ratio: 4 / 3; object-fit: cover; }
+  .shot figcaption { font-size: 12px; color: var(--ink); margin-top: 6px; line-height: 1.45; }
+  .img-src { font-size: 11px; color: var(--muted); }
+  .img-note { font-size: 11px; color: #b45309; }
+
+  /* ---------- 灯箱（点击图片放大） ---------- */
+  .shot img { cursor: zoom-in; }
+  #dh-lightbox { position: fixed; inset: 0; background: rgba(17,24,39,.92); z-index: 9999;
+                 display: none; align-items: center; justify-content: center; padding: 24px; }
+  #dh-lightbox.on { display: flex; }
+  #dh-lightbox img { max-width: 96vw; max-height: 92vh; border-radius: 8px; background: #fff;
+                     box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  #dh-lightbox .dh-close { position: absolute; top: 16px; right: 24px; color: #fff; font-size: 32px;
+                           line-height: 1; cursor: pointer; opacity: .8; font-family: sans-serif; }
+  #dh-lightbox .dh-close:hover { opacity: 1; }
+  #dh-lightbox .dh-tip { position: absolute; bottom: 18px; left: 0; right: 0; text-align: center;
+                         color: rgba(255,255,255,.6); font-size: 12px; }
+
+  /* ---------- 地图选择面板（点位置后弹出：高德 / 百度） ---------- */
+  #dh-map { position: fixed; inset: 0; background: rgba(17,24,39,.45); z-index: 9998;
+            display: none; align-items: flex-end; justify-content: center; }
+  #dh-map.on { display: flex; }
+  #dh-map .map-sheet { background: #fff; width: 100%; max-width: 420px; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+                       border-radius: 18px 18px 0 0; box-shadow: 0 -8px 40px rgba(0,0,0,.28);
+                       animation: dhSheet .18s ease-out; }
+  /* 只做位移，不做透明度：动画在后台标签页会被节流，透明度关键帧一旦卡在中间
+     就会让面板半透明、背后文字透出来 */
+  @keyframes dhSheet { from { transform: translateY(14px); } to { transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #dh-map .map-sheet { animation: none; } }
+  #dh-map .map-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  #dh-map .map-title { font-size: 15px; font-weight: 700; flex: 1 1 auto; }
+  #dh-map .map-close { border: 0; background: #f3f4f6; color: var(--muted); width: 28px; height: 28px;
+                       border-radius: 50%; font-size: 17px; line-height: 1; cursor: pointer; flex: 0 0 auto; }
+  #dh-map .map-name { font-size: 12.5px; color: var(--muted); margin: 0 0 14px; word-break: break-all; }
+  #dh-map .map-opt { display: flex; align-items: center; gap: 12px; padding: 13px 14px; margin-top: 10px;
+                     border: 1px solid var(--border); border-radius: 12px; text-decoration: none;
+                     color: var(--ink); font-size: 15px; font-weight: 600;
+                     -webkit-tap-highlight-color: rgba(37,99,235,.15); }
+  #dh-map .map-opt:hover { border-color: #93c5fd; background: #f8fbff; }
+  #dh-map .map-opt:active { background: #eff6ff; }
+  #dh-map .map-opt small { display: block; font-size: 11.5px; font-weight: 400; color: var(--muted);
+                           margin-top: 1px; }
+  #dh-map .map-badge { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px; color: #fff;
+                       display: flex; align-items: center; justify-content: center;
+                       font-size: 13px; font-weight: 700; letter-spacing: -.5px; }
+  #dh-map .map-badge.amap { background: #1677ff; }
+  #dh-map .map-badge.baidu { background: #2932e1; }
+
+  /* 桌面端居中弹出，移动端底部弹出 */
+  @media (min-width: 641px) {
+    #dh-map { align-items: center; }
+    #dh-map .map-sheet { border-radius: 16px; padding-bottom: 18px; }
+  }
+
+  /* ---------- 维度表 ---------- */
+  .card-body { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; margin-top: 16px; }
   .radar { flex: 0 0 auto; }
+  .radar svg { display: block; max-width: 100%; height: auto; }   /* 窄屏等比缩小，不裁标签 */
   .dim-table { flex: 1 1 420px; border-collapse: collapse; font-size: 13px; width: 100%; }
   .dim-table th, .dim-table td { text-align: left; padding: 6px 8px; vertical-align: top;
                border-bottom: 1px solid #f3f4f6; }
@@ -44,29 +143,88 @@
   .dim-name { white-space: nowrap; } .dim-score { white-space: nowrap; font-weight: 600; }
   .dim-bar { width: 90px; }
   .bar { background: #f3f4f6; border-radius: 999px; height: 8px; margin-top: 5px; }
-  .bar-fill { background: #2563eb; height: 8px; border-radius: 999px; }
+  .bar-fill { background: var(--blue); height: 8px; border-radius: 999px; }
   .dim-reason { color: var(--muted); }
+
+  /* ---------- 优缺点三栏 ---------- */
   .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
           gap: 16px; margin-top: 16px; }
   .cols h3 { margin: 0 0 6px; font-size: 14px; }
   .cols ul { margin: 0; padding-left: 18px; font-size: 13px; }
   .pros li::marker { content: "✅ "; } .cons li::marker { content: "⚠️ "; }
+
+  /* ---------- 来源 ---------- */
   details { margin-top: 14px; font-size: 13px; }
   summary { cursor: pointer; color: var(--muted); }
   .sources { margin: 8px 0 0; padding-left: 18px; }
-  .sources a { color: #2563eb; text-decoration: none; word-break: break-all; }
+  .sources a { color: var(--blue); text-decoration: none; word-break: break-all; }
   .src-date { color: var(--muted); font-size: 12px; margin-left: 6px; }
+
   footer { text-align: center; color: var(--muted); font-size: 12px; padding: 16px 0 8px; }
-  @media print { body { background: #fff; padding: 0; } .card { box-shadow: none; break-inside: avoid; } }
+
+  @media (max-width: 640px) {
+    body { padding: 12px; -webkit-text-size-adjust: 100%; }
+    .card { padding: 18px 16px; border-radius: 14px; margin-bottom: 16px; }
+    header.report-head { padding: 20px 18px; border-radius: 14px; }
+    header.report-head h1 { font-size: 21px; }
+    header.report-head .meta { font-size: 12.5px; }
+    .kv { flex-direction: column; gap: 3px; }
+    .kv-k { flex: none; }
+    /* 无框样式下不再加内边距（会把地名挤出对齐线），靠行高把点按区域撑开 */
+    .loc-btn { font-size: 14.5px; line-height: 1.85; }
+    .kv-v { line-height: 1.6; }
+    .card-head { gap: 10px; }
+    .card-head h2 { font-size: 19px; }
+    .subtitle { font-size: 12.5px; }
+    .score { font-size: 29px; }
+    .score .score-max { font-size: 12px; }
+    .badge { font-size: 11.5px; }
+    .one-liner { font-size: 13.5px; padding: 9px 12px; }
+    .eliminate-reason { font-size: 13.5px; padding: 9px 12px; }
+    /* 画廊：移动端 2 列，图太小看不清，但 1 列太长，取 2 列 */
+    .gallery-plan { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .gallery-shot { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .shot { padding: 6px; border-radius: 8px; }
+    .shot figcaption { font-size: 11.5px; }
+    /* 七维评分表：移动端转为卡片式堆叠（表格 4 列在手机上必然挤压） */
+    .card-body { gap: 14px; }
+    .radar { margin: 0 auto; max-width: 100%; }
+    .dim-table, .dim-table tbody, .dim-table tr, .dim-table td { display: block; width: 100%; }
+    .dim-table thead { display: none; }
+    .dim-table tr { padding: 11px 0; border-bottom: 1px solid #f3f4f6; }
+    .dim-table tr:last-child { border-bottom: 0; }
+    .dim-table td { border: 0; padding: 0; }
+    /* 第一行：维度名（左）+ 得分（右），用 flex 而不是 float，避免分数被进度条压住 */
+    .dim-table tr { display: flex; flex-wrap: wrap; align-items: baseline; }
+    .dim-table .dim-name { flex: 1 1 auto; font-weight: 600; font-size: 13.5px; }
+    .dim-table .dim-score { flex: 0 0 auto; font-size: 13.5px; color: var(--blue); }
+    .dim-table .dim-bar { flex: 1 0 100%; width: 100%; margin: 5px 0 4px; }
+    .dim-table .dim-reason { flex: 1 0 100%; font-size: 12.5px; line-height: 1.55; }
+    .cols { grid-template-columns: 1fr; gap: 12px; }
+    .cols ul { font-size: 13.5px; }
+  }
+  /* 超窄屏（iPhone SE 等）图库回到 1 列，避免图注折行折得太碎 */
+  @media (max-width: 360px) {
+    .gallery-plan, .gallery-shot { grid-template-columns: 1fr; }
+  }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .card { box-shadow: none; break-inside: avoid; }
+    .shot { break-inside: avoid; }
+    .loc-btn { color: #333; }
+    .loc-text { text-decoration: none; }
+    .loc-ico { color: #333; }
+    #dh-map { display: none !important; }
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="report-head">
-    <h1>🏠 {{city}}购房评分报告</h1>
+    <h1>{{report_title}}</h1>
     <div class="meta">
-      <div>👤 需求画像：{{buyer_summary}}</div>
-      <div>🕐 信息核查时间：{{generated_at}} ｜ {{data_coverage}}</div>
+      <div><span class="k">城市</span>{{city}} ｜ <span class="k">需求画像</span>{{buyer_summary}}</div>
+      <div><span class="k">信息核查</span>{{generated_at}} ｜ {{data_coverage}}</div>
     </div>
     <span class="count">共 {{total_count}} 个候选</span>
   </header>
@@ -75,5 +233,77 @@
     由 dream-house 生成 ｜ 评分与结论基于标注日期的公开信息，仅供参考，不构成投资建议 ｜ 决策前请实地核验
   </footer>
 </div>
+
+<div id="dh-lightbox" onclick="dhZoomClose(event)">
+  <span class="dh-close" onclick="dhZoomClose(event)">&times;</span>
+  <img id="dh-lightbox-img" src="" alt="">
+  <div class="dh-tip">ESC 或点击空白处关闭</div>
+</div>
+
+<div id="dh-map" onclick="dhMapClose(event)">
+  <div class="map-sheet" role="dialog" aria-modal="true" aria-labelledby="dh-map-title">
+    <div class="map-head">
+      <span class="map-title" id="dh-map-title">在地图中查看</span>
+      <button type="button" class="map-close" aria-label="关闭" onclick="dhMapClose(event)">&times;</button>
+    </div>
+    <p class="map-name" id="dh-map-name"></p>
+    <a class="map-opt" id="dh-map-amap" href="#" target="_blank" rel="noopener">
+      <span class="map-badge amap">高德</span>
+      <span>高德地图<small>手机上会尝试打开高德 App</small></span>
+    </a>
+    <a class="map-opt" id="dh-map-baidu" href="#" target="_blank" rel="noopener">
+      <span class="map-badge baidu">百度</span>
+      <span>百度地图<small>手机上会尝试打开百度地图 App</small></span>
+    </a>
+  </div>
+</div>
+<script>
+/* ---------- 图片灯箱 ---------- */
+function dhZoom(el) {
+  event.stopPropagation();
+  var box = document.getElementById('dh-lightbox');
+  document.getElementById('dh-lightbox-img').src = el.src;
+  box.classList.add('on');
+  document.body.style.overflow = 'hidden';
+}
+function dhZoomClose(e) {
+  if (e && e.target && e.target.id === 'dh-lightbox-img') return;
+  var box = document.getElementById('dh-lightbox');
+  box.classList.remove('on');
+  document.getElementById('dh-lightbox-img').src = '';
+  document.body.style.overflow = '';
+}
+
+/* ---------- 地图选择面板 ----------
+ * 点「位置」那段文字 -> 弹面板 -> 选高德/百度 -> 新窗口打开
+ * 用 _blank 而不是 location.href：在微信/App 内置浏览器里直接跳转容易把报告页顶掉，
+ * 新开一个窗口失败时再退回当前页跳转（老 webview 的兜底）。
+ */
+function dhMapOpen(btn) {
+  var box = document.getElementById('dh-map');
+  document.getElementById('dh-map-name').textContent = btn.dataset.name || '';
+  document.getElementById('dh-map-amap').href = btn.dataset.amap || '#';
+  document.getElementById('dh-map-baidu').href = btn.dataset.baidu || '#';
+  box.classList.add('on');
+  document.body.style.overflow = 'hidden';
+}
+function dhMapClose(e) {
+  // 点遮罩关闭；点在面板里面（除了关闭按钮）不关闭，避免误触把用户想选的项关掉
+  if (e && e.target && e.target.id !== 'dh-map' &&
+      !(e.target.classList && e.target.classList.contains('map-close'))) return;
+  var box = document.getElementById('dh-map');
+  box.classList.remove('on');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest && e.target.closest('.loc-btn');
+  if (btn) { e.preventDefault(); dhMapOpen(btn); }
+});
+
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') { dhZoomClose(); dhMapClose(); }
+});
+</script>
 </body>
 </html>
