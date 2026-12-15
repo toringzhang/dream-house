@@ -335,6 +335,34 @@ def render_gallery(p: dict, base_dir: str = ".") -> str:
     return "".join(parts)
 
 
+def _parse_date(s):
+    """宽松解析 YYYY-MM-DD / YYYY/MM/DD / YYYY-MM。失败返回 None。"""
+    if not s:
+        return None
+    s = str(s).strip().replace("/", "-").replace(".", "-")
+    for fmt in ("%Y-%m-%d", "%Y-%m"):
+        try:
+            return datetime.datetime.strptime(s, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _ratio_freshness(date_str, max_age: int = 90):
+    """得房率的时效判断。返回 (是否新鲜, 追加提示)。
+
+    得房率受地方赠送政策、户型调整、开发商口径影响，会失效；
+    房价是 30 天红线，得房率给到 90 天（政策本身的红线周期）。
+    """
+    d = _parse_date(date_str)
+    if d is None:
+        return False, "（未标注核验日期，请现场确认）"
+    age = (datetime.date.today() - d).days
+    if age > max_age:
+        return False, f"（{d.isoformat()} 核验，已 {age} 天，需重新核实）"
+    return True, ""
+
+
 def render_card(p: dict, city: str = "", base_dir: str = ".") -> str:
     eliminated = p.get("eliminated") or p.get("risk_level") == "eliminated"
     risk_label, risk_color = RISK_STYLES.get(p.get("risk_level", "green"), RISK_STYLES["green"])
@@ -408,7 +436,10 @@ def render_card(p: dict, city: str = "", base_dir: str = ".") -> str:
         location_html = ""
 
     # ---- 主力户型 ----
+    # 得房率是强时效信息，渲染时校验核验日期：过期就在卡片上直接标出来，
+    # 不能让一个 200 天前的数字看起来和今天核验的一样新。
     unit_html = ""
+    unit_stale = False
     main_unit = p.get("main_unit") or p.get("unit_type")
     if main_unit:
         if isinstance(main_unit, dict):
@@ -419,11 +450,18 @@ def render_card(p: dict, city: str = "", base_dir: str = ".") -> str:
             if unit_desc:
                 parts.append(str(unit_desc))
             if unit_ratio:
+                fresh, note = _ratio_freshness(
+                    main_unit.get("ratio_checked_at") or p.get("ratio_checked_at"))
                 parts.append(f"得房率 {unit_ratio}")
+                if note:
+                    parts.append(note)
+                if not fresh:
+                    unit_stale = True
             unit_text = " ｜ ".join(x for x in parts if x)
         else:
             unit_text = str(main_unit)
-        unit_html = (f'<div class="kv"><span class="kv-k">主力户型</span>'
+        stale_cls = " kv-stale" if unit_stale else ""
+        unit_html = (f'<div class="kv{stale_cls}"><span class="kv-k">主力户型</span>'
                      f'<span class="kv-v">{esc(unit_text)}</span></div>')
 
     gallery_html = render_gallery(p, base_dir)

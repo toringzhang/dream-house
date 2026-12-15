@@ -47,6 +47,10 @@
   .kv:last-of-type { border-bottom: 0; }
   .kv-k { flex: 0 0 68px; color: var(--muted); white-space: nowrap; }
   .kv-v { flex: 1 1 auto; }
+  /* 数据过期行：左侧加一条琥珀色竖线 + 淡黄底，让「这个数字不是最新的」看得见 */
+  .kv-stale { background: #fffbeb; border-left: 3px solid #f59e0b; border-radius: 4px;
+              padding: 6px 8px; margin-left: -8px; }
+  .kv-stale .kv-v { color: #92400e; }
 
   /* ---------- 位置（地名短句即地图入口，逗号后的补充说明为纯文本） ---------- */
   /* 纯文字入口：不加框、不加底色，靠「定位图标 + 蓝色下划线」表明可点，
